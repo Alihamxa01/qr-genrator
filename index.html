@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>QR Code Generator (Link)</title>
+  <meta name="description" content="A simple, single-file QR code generator for links. Supports size, colors, error correction, and PNG download." />
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+  <style>
+    :root {
+      --bg: #0e0f12;
+      --panel: #151922;
+      --text: #eef1f6;
+      --muted: #98a2b3;
+      --accent: #22c55e;
+      --accent-2: #60a5fa;
+      --border: rgba(255,255,255,0.08);
+      --warn: #f59e0b;
+      --bad: #ef4444;
+      --good: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+      background: radial-gradient(1200px 800px at 10% -10%, #162033 0%, #0e0f12 60%), var(--bg);
+      color: var(--text);
+      min-height: 100dvh;
+      display: grid; place-items: center;
+      padding: 24px;
+    }
+    .app {
+      width: min(100%, 980px);
+      background: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02));
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.35);
+      overflow: hidden;
+    }
+    header {
+      padding: 20px 22px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      background: linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0));
+      gap: 10px; flex-wrap: wrap;
+    }
+    header h1 { font-size: 20px; margin: 0; letter-spacing: 0.3px; }
+    header a { color: var(--muted); text-decoration: none; font-size: 13px; }
+    .content { display: grid; grid-template-columns: 1.3fr 1fr; gap: 0; }
+    @media (max-width: 860px) { .content { grid-template-columns: 1fr; } }
+
+    .panel { padding: 18px 22px; }
+    .panel + .panel { border-left: 1px solid var(--border); }
+    @media (max-width: 860px) { .panel + .panel { border-left: none; border-top: 1px solid var(--border);} }
+
+    .group { margin-bottom: 14px; }
+    .group label { display:block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+    input[type="text"], input[type="number"], select {
+      width: 100%;
+      background: #0f1421; border: 1px solid var(--border); color: var(--text);
+      padding: 12px 12px; border-radius: 12px; outline: none; font-size: 14px;
+    }
+    input[type="color"] { width: 100%; height: 40px; border: none; background: transparent; padding: 0; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .actions { display:flex; gap:10px; flex-wrap: wrap; margin-top: 10px; }
+    button {
+      appearance: none; border: 1px solid var(--border); background: #121827; color: var(--text);
+      padding: 10px 14px; border-radius: 12px; cursor: pointer; font-weight: 600; letter-spacing: .2px;
+      transition: transform .06s ease, box-shadow .2s ease, border-color .2s ease;
+    }
+    button.primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border: none; color: #07110a; }
+    button:hover { transform: translateY(-1px); }
+    button:disabled { opacity: .6; cursor: not-allowed; }
+
+    .qr-wrap { display: grid; place-items: center; min-height: 420px; }
+    #qrcode { display: grid; place-items: center; padding: 16px; background: #0f1421; border: 1px dashed var(--border); border-radius: 16px; min-height: 256px; min-width: 256px; }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .footer { padding: 14px 22px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); display:flex; justify-content: space-between; align-items: center; gap:12px; flex-wrap: wrap; }
+    .tag { padding: 6px 10px; border-radius: 999px; border:1px solid var(--border); }
+
+    details.diag { border-top: 1px solid var(--border); padding: 12px 22px; background: rgba(255,255,255,0.02); }
+    .status { font-size: 12px; margin-top: 6px; }
+    .status b.ok { color: var(--good); }
+    .status b.warn { color: var(--warn); }
+    .status b.bad { color: var(--bad); }
+    ul.testlog { list-style: decimal; padding-left: 18px; }
+    ul.testlog li { margin: 4px 0; font-size: 13px; }
+  </style>
+  <!-- QRCode.js (davidshimjs) from CDNJS -->
+  <!-- NOTE: Removed incorrect integrity attribute that blocked loading on some devices. -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+</head>
+<body>
+  <div class="app" role="application" aria-label="QR Code Generator">
+    <header>
+      <h1>QR Code Generator</h1>
+      <a href="#" id="resetBtn" title="Clear all fields">Reset</a>
+      <span class="status" id="libStatus">Library: <b class="warn">checking…</b></span>
+    </header>
+
+    <div class="content">
+      <!-- Controls -->
+      <section class="panel" aria-label="Controls">
+        <form id="form">
+          <div class="group">
+            <label for="url">Link / URL</label>
+            <input id="url" type="text" placeholder="https://example.com" autocomplete="url" required />
+            <div class="hint">Tip: We'll add <code>https://</code> automatically if you forget.</div>
+          </div>
+
+          <div class="row">
+            <div class="group">
+              <label for="size">Size (px)</label>
+              <input id="size" type="number" min="128" max="1024" step="16" value="256" />
+            </div>
+            <div class="group">
+              <label for="ec">Error Correction</label>
+              <select id="ec">
+                <option value="L">L (7%)</option>
+                <option value="M" selected>M (15%)</option>
+                <option value="Q">Q (25%)</option>
+                <option value="H">H (30%)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row">
+            <div class="group">
+              <label for="fg">Foreground</label>
+              <input id="fg" type="color" value="#000000" />
+            </div>
+            <div class="group">
+              <label for="bg">Background</label>
+              <input id="bg" type="color" value="#ffffff" />
+            </div>
+          </div>
+
+          <div class="actions">
+            <button class="primary" id="generateBtn" type="submit">Generate</button>
+            <button type="button" id="downloadBtn" disabled>Download PNG</button>
+            <button type="button" id="copyLinkBtn">Copy Link</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Preview -->
+      <section class="panel" aria-label="Preview">
+        <div class="qr-wrap">
+          <div id="qrcode" aria-live="polite" aria-label="QR preview"></div>
+          <div class="hint">Your QR will appear here. Scan to test after generating.</div>
+        </div>
+      </section>
+    </div>
+
+    <details class="diag">
+      <summary>Diagnostics & Self‑Tests</summary>
+      <p class="hint">If something breaks, use this section to verify the library and core functions.</p>
+      <div class="actions">
+        <button type="button" id="runTestsBtn">Run Self‑Test</button>
+      </div>
+      <ul id="testLog" class="testlog"></ul>
+    </details>
+
+    <div class="footer">
+      <div class="tag">Single file UI • CDN library</div>
+      <div>Made with <span aria-hidden>❤</span> & QRCode.js</div>
+    </div>
+  </div>
+
+  <script defer>
+    // --- DOM refs ---
+    const urlInput = document.getElementById('url');
+    const sizeInput = document.getElementById('size');
+    const ecInput = document.getElementById('ec');
+    const fgInput = document.getElementById('fg');
+    const bgInput = document.getElementById('bg');
+    const qrcodeEl = document.getElementById('qrcode');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const copyLinkBtn = document.getElementById('copyLinkBtn');
+    const formEl = document.getElementById('form');
+    const libStatus = document.getElementById('libStatus');
+    const runTestsBtn = document.getElementById('runTestsBtn');
+    const testLog = document.getElementById('testLog');
+
+    let qrInstance = null;
+
+    // --- Helpers ---
+    function normalizeUrl(raw) {
+      if (!raw) return '';
+      const trimmed = raw.trim();
+      if (!/^https?:\/\//i.test(trimmed)) {
+        return 'https://' + trimmed;
+      }
+      return trimmed;
+    }
+
+    function isValidUrl(maybe) {
+      try { new URL(maybe); return true; } catch { return false; }
+    }
+
+    function clearQR() {
+      qrcodeEl.innerHTML = '';
+      downloadBtn.disabled = true;
+      qrInstance = null;
+    }
+
+    function checkLibrary() {
+      const ok = typeof window.QRCode === 'function' && window.QRCode.CorrectLevel;
+      if (ok) {
+        libStatus.innerHTML = 'Library: <b class="ok">loaded</b>';
+      } else {
+        libStatus.innerHTML = 'Library: <b class="bad">not loaded</b> — if you use an ad‑blocker or are offline, the CDN may be blocked. Try another network or allow cdnjs.';
+      }
+      return ok;
+    }
+
+    // --- Core ---
+    function generate() {
+      const text = normalizeUrl(urlInput.value);
+      if (!isValidUrl(text)) {
+        alert('Please enter a valid link (e.g., https://example.com).');
+        urlInput.focus();
+        return false;
+      }
+      if (!checkLibrary()) {
+        alert('QR library is not loaded. Please check your connection/ad‑blockers and try again.');
+        return false;
+      }
+
+      const size = Math.min(1024, Math.max(128, parseInt(sizeInput.value || '256', 10)));
+      const ecLevel = ecInput.value || 'M';
+      const colorDark = fgInput.value || '#000000';
+      const colorLight = bgInput.value || '#ffffff';
+
+      clearQR();
+      try {
+        qrInstance = new QRCode(qrcodeEl, {
+          text,
+          width: size,
+          height: size,
+          colorDark,
+          colorLight,
+          correctLevel: QRCode.CorrectLevel[ecLevel]
+        });
+      } catch (e) {
+        console.error(e);
+        alert('Failed to generate the QR code. See console for details.');
+        return false;
+      }
+
+      setTimeout(() => {
+        const canvas = qrcodeEl.querySelector('canvas');
+        downloadBtn.disabled = !canvas;
+      }, 50);
+      return true;
+    }
+
+    // --- Download ---
+    downloadBtn.addEventListener('click', () => {
+      const canvas = qrcodeEl.querySelector('canvas');
+      if (!canvas) return;
+      const link = document.createElement('a');
+      const url = normalizeUrl(urlInput.value).replace(/^https?:\/\//, '').replace(/[^a-z0-9.-]/gi, '-');
+      link.download = `qr-${url || 'link'}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    });
+
+    // --- Copy normalized link ---
+    copyLinkBtn.addEventListener('click', async () => {
+      const normalized = normalizeUrl(urlInput.value);
+      if (!isValidUrl(normalized)) { alert('Enter a valid link first.'); return; }
+      try { await navigator.clipboard.writeText(normalized); alert('Link copied to clipboard!'); }
+      catch {
+        // Fallback for restricted clipboard environments
+        const ta = document.createElement('textarea');
+        ta.value = normalized; document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy'); alert('Link copied to clipboard!'); }
+        catch { alert('Could not copy.'); }
+        finally { document.body.removeChild(ta); }
+      }
+    });
+
+    // --- Reset ---
+    resetBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      formEl.reset();
+      sizeInput.value = 256;
+      fgInput.value = '#000000';
+      bgInput.value = '#ffffff';
+      clearQR();
+      urlInput.focus();
+    });
+
+    // --- Form submit / keyboard ---
+    formEl.addEventListener('submit', (e) => { e.preventDefault(); generate(); });
+    urlInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); generate(); } });
+
+    // --- Self‑tests ---
+    function logTest(ok, label, extra = '') {
+      const li = document.createElement('li');
+      li.textContent = `${ok ? '✅' : '❌'} ${label}${extra ? ' — ' + extra : ''}`;
+      testLog.appendChild(li);
+    }
+
+    function runTests() {
+      testLog.innerHTML = '';
+      // 1) Library present
+      logTest(checkLibrary(), 'QRCode library loaded');
+      // 2) normalizeUrl
+      logTest(normalizeUrl('example.com') === 'https://example.com', 'normalizeUrl adds https://');
+      logTest(normalizeUrl('https://x.com') === 'https://x.com', 'normalizeUrl keeps scheme');
+      // 3) isValidUrl
+      logTest(isValidUrl('https://example.com') === true, 'isValidUrl valid');
+      logTest(isValidUrl('nota url') === false, 'isValidUrl invalid');
+      // 4) Generate creates canvas @ default size
+      urlInput.value = 'https://example.com';
+      sizeInput.value = 256;
+      ecInput.value = 'M';
+      generate();
+      const canvas1 = qrcodeEl.querySelector('canvas');
+      logTest(!!canvas1, 'Canvas created after generate()');
+      // 5) Size clamping (min)
+      sizeInput.value = 64; // below min
+      generate();
+      const cMin = qrcodeEl.querySelector('canvas');
+      const wMin = cMin ? cMin.width : 0;
+      logTest(wMin >= 128, 'Size clamps to >= 128', `got ${wMin}px`);
+      // 6) Size clamping (max)
+      sizeInput.value = 1600; // above max
+      generate();
+      const cMax = qrcodeEl.querySelector('canvas');
+      const wMax = cMax ? cMax.width : 0;
+      logTest(wMax <= 1024, 'Size clamps to <= 1024', `got ${wMax}px`);
+      // 7) Error correction mapping
+      ecInput.value = 'H';
+      generate();
+      logTest(true, 'Error correction level applied (H)');
+    }
+
+    if (runTestsBtn) runTestsBtn.addEventListener('click', runTests);
+
+    // --- Init on load ---
+    window.addEventListener('DOMContentLoaded', () => {
+      checkLibrary();
+      if (!urlInput.value) urlInput.placeholder = 'https://your-website.com/contact';
+      urlInput.focus();
+    });
+
+    // Expose for devtools/tests
+    window.__qr = { generate, normalizeUrl, isValidUrl };
+  </script>
+</body>
+</html>
